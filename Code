@@ -1,0 +1,111 @@
+"""Combine the Power BI CSV exports into one Excel file.
+Needs: pip install pandas openpyxl
+"""
+import os
+import re
+from pathlib import Path
+
+import pandas as pd
+
+
+def read_csv(path):
+    for enc in ("utf-8-sig", "utf-16", "cp1252"):
+        try:
+            # keep_default_na=False keeps values like "None" or "N/A" as text
+            return pd.read_csv(path, encoding=enc, sep=None, engine="python",
+                               keep_default_na=False, na_values=[""])
+        except UnicodeError:
+            continue
+        except pd.errors.EmptyDataError:
+            return pd.DataFrame()
+    raise ValueError(f"Could not read {path}")
+
+
+def folder_sheet_name(folder, filename):
+    name = filename.lower()
+    if "average" in name:
+        kind = "Average Premium"
+    elif "distribution" in name:
+        kind = "Distribution"
+    elif "%" in name:
+        kind = "Premium Change %"
+    else:
+        kind = "Premium Change"
+
+    sheet = f"{folder} {kind}"
+    if len(sheet) > 31:  # Excel's limit for sheet names
+        sheet = (sheet.replace("Average", "Avg")
+                      .replace("Premium Change", "Prem Chg"))
+    return sheet
+
+
+def aerial_sheet_name(filename):
+    kind = "Avg" if "average" in filename.lower() else "Dist"
+    stem = re.sub(r"^[A-Za-z]{2}-", "", Path(filename).stem)  # drop "UT-"
+    feature = re.split(r"-(?=average|bind|premium)", stem, flags=re.I)[0]
+    feature = feature.replace("-", " ").replace("Sq Ft", "SqFt")
+
+    sheet = f"Aerial {kind} {feature}"
+    if len(sheet) > 31:
+        sheet = sheet.replace("Building", "Bldg")
+    return sheet
+
+
+def unique_name(sheet, used):
+    sheet = re.sub(r"[\[\]:*?/\\]", "-", sheet)
+    result, n = sheet[:31], 2
+    while result.lower() in used:
+        suffix = f" {n}"
+        result = sheet[:31 - len(suffix)] + suffix
+        n += 1
+    used.add(result.lower())
+    return result
+
+
+def csv_files(folder):
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and p.suffix.lower() == ".csv")
+
+
+def main():
+    root = Path(input("Enter folder path: ").strip().strip('"')).resolve()
+    if not root.is_dir():
+        print("Folder not found:", root)
+        return
+    output = root / f"{root.parent.name}_{root.name}_Combined.xlsx"
+
+    # Allow Windows paths longer than 260 characters
+    if os.name == "nt":
+        p = str(root)
+        root = Path("\\\\?\\UNC\\" + p[2:] if p.startswith("\\\\") else "\\\\?\\" + p)
+
+    # (sheet name, file), with the outside CSV first
+    jobs = [("Total Impacts", f) for f in csv_files(root)]
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        for f in csv_files(folder):
+            if folder.name.lower() == "aerial":
+                jobs.append((aerial_sheet_name(f.name), f))
+            else:
+                jobs.append((folder_sheet_name(folder.name, f.name), f))
+
+    if not jobs:
+        print("No CSV files found.")
+        return
+
+    used = set()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        for name, f in jobs:
+            sheet = unique_name(name, used)
+            read_csv(f).to_excel(writer, sheet_name=sheet, index=False)
+            ws = writer.sheets[sheet]
+            for col in ws.columns:
+                width = max(len(str(c.value or "")) for c in col)
+                ws.column_dimensions[col[0].column_letter].width = min(width + 2, 50)
+            print(f"{sheet:<32} <- {f.name}")
+
+    print(f"\nDone: {len(jobs)} sheets saved to {output}")
+
+
+if __name__ == "__main__":
+    main()
+    
