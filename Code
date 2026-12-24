@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pandas as pd
 
+# Put your PowerBI folder path between the quotes (keep the r in front)
+FOLDER_PATH = r"C:\path\to\UT\PowerBI"
+
 
 def read_csv(path):
     for enc in ("utf-8-sig", "utf-16", "cp1252"):
@@ -68,7 +71,7 @@ def csv_files(folder):
 
 
 def main():
-    root = Path(input("Enter folder path: ").strip().strip('"')).resolve()
+    root = Path(FOLDER_PATH.strip().strip('"')).resolve()
     if not root.is_dir():
         print("Folder not found:", root)
         return
