@@ -2,6 +2,8 @@
 import pandas as pd
 import os
 
+from openpyxl.utils import get_column_letter
+
 # Input CSV file paths
 file1_path = r"C:\Users\YourName\Desktop\BEDCAT.csv"
 file2_path = r"C:\Users\YourName\Desktop\PBI.csv"
@@ -27,5 +29,24 @@ with pd.ExcelWriter(output_file_path, engine="openpyxl") as writer:
 
     df1.to_excel(writer, sheet_name="BEDCAT", index=False)
     df2.to_excel(writer, sheet_name="PBI", index=False)
+
+    # Autofit columns including headers
+    for sheet_name in ["BEDCAT", "PBI"]:
+
+        worksheet = writer.sheets[sheet_name]
+
+        for column_cells in worksheet.columns:
+
+            max_length = 0
+            column_letter = get_column_letter(column_cells[0].column)
+
+            for cell in column_cells:
+                if cell.value is not None:
+                    max_length = max(
+                        max_length,
+                        len(str(cell.value))
+                    )
+
+            worksheet.column_dimensions[column_letter].width = max_length + 2
 
 print(f"Excel file created successfully: {output_file_path}")
